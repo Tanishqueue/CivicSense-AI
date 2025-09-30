@@ -155,7 +155,7 @@ QUERY: {query}
 
 def llm_call_fn(prompt: str) -> dict:
     try:
-        model = genai.GenerativeModel('gemini-1.5-flash-latest')
+        model = genai.GenerativeModel('gemini-flash-lite-latest')
 
         response = model.generate_content(
             prompt,
