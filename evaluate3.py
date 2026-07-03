@@ -1,5 +1,5 @@
 """
-STAGE 3 : LLM AS JUDGE (OLLAMA)
+STAGE 3 : LLM AS JUDGE (LM Studio)
 
 Gold Answer Based Evaluation
 (No corpus needed)
@@ -10,24 +10,32 @@ evaluation_results_full.json
 Output:
 evaluation_results_judged.json
 evaluation_summary_final.txt
+
+Requires: LM Studio running on localhost:1234 with JUDGE_MODEL loaded.
 """
 
 import json
 import time
+import os
 import numpy as np
 from tqdm import tqdm
-import ollama
+from openai import OpenAI
+from dotenv import load_dotenv
 
+load_dotenv()
 
-INPUT_FILE = "evaluation_results_full.json"
-
+INPUT_FILE  = "evaluation_results_full.json"
 OUTPUT_FILE = "evaluation_results_judged.json"
-
 SUMMARY_FILE = "evaluation_summary_final.txt"
 
-MODEL_NAME = "phi3:latest"
+# LM Studio config — reads from .env (JUDGE_MODEL=qwen2.5-14b-instruct)
+LM_STUDIO_BASE_URL = os.getenv("LM_STUDIO_BASE_URL", "http://localhost:1234/v1")
+JUDGE_MODEL        = os.getenv("JUDGE_MODEL", "qwen2.5-14b-instruct")
 
-SLEEP_TIME = 0.15
+client = OpenAI(base_url=LM_STUDIO_BASE_URL, api_key="lm-studio")
+print(f"Judge model: {JUDGE_MODEL} via {LM_STUDIO_BASE_URL}")
+
+SLEEP_TIME = 0.1  # LM Studio is local, no rate limits needed
 
 
 def build_prompt(question, gold, model_answer):
@@ -66,49 +74,26 @@ Do not add extra text.
 
 
 def judge(prompt):
-
+    """Calls LM Studio judge model and returns (score, reason)."""
     try:
-
-        response = ollama.chat(
-
-            model = MODEL_NAME,
-
-            messages=[
-                {
-                    "role":"user",
-                    "content":prompt
-                }
-            ],
-
-            options={
-                "temperature":0
-            }
+        response = client.chat.completions.create(
+            model=JUDGE_MODEL,
+            messages=[{"role": "user", "content": prompt}],
+            response_format={"type": "json_object"},
+            temperature=0,
+            max_tokens=256,
         )
-
-        output = response["message"]["content"]
-
+        output = response.choices[0].message.content
     except Exception as e:
-
-        return 0.0, f"ollama_error:{str(e)}"
-
+        return 0.0, f"lm_studio_error:{str(e)}"
 
     try:
-
-        start = output.find("{")
-
-        end = output.rfind("}") + 1
-
-        js = json.loads(output[start:end])
-
-        score = float(js.get("faithfulness_score",0.0))
-
-        reason = js.get("reason","")
-
-        return score,reason
-
+        js = json.loads(output)
+        score  = float(js.get("faithfulness_score", 0.0))
+        reason = js.get("reason", "")
+        return score, reason
     except Exception:
-
-        return 0.0,"parse_failure"
+        return 0.0, "parse_failure"
 
 
 

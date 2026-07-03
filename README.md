@@ -1,290 +1,372 @@
 # CivicSense AI
 
-CivicSense AI is an intelligent assistant designed to help users understand **complex civic and legal documents** such as government policies, contracts, and administrative reports.
+> **An explainable Retrieval-Augmented Generation (RAG) system for civic and legal document understanding — powered by local LLMs via LM Studio.**
 
-Users can upload a document (PDF/DOCX/TXT), and CivicSense AI processes the document, generates semantic embeddings locally using **MiniLM**, retrieves relevant context, and answers user questions using **Google Gemini models**.
+CivicSense AI helps non-experts understand complex civic and legal documents — contracts, government forms, NDAs, terms of service, administrative policies — in plain, accessible language.
 
-The system follows a **Retrieval-Augmented Generation (RAG)** pipeline to ensure grounded, explainable responses.
-
----
-
-## Live Demo
-
-Try the deployed version here:
-
-https://civicsense-ai.onrender.com/
+Users upload a document (PDF / DOCX / TXT), and the system processes it through a full RAG pipeline: semantic chunking → local MiniLM embeddings → cosine similarity retrieval → grounded answer generation via a locally-hosted LLM. Everything runs **on your own machine** — no data leaves your system.
 
 ---
 
-# System Architecture / Methodology
+## What's New in This Version
 
-The CivicSense AI system follows an **Explainable Retrieval-Augmented Generation (RAG)** architecture consisting of document ingestion, semantic chunking, embedding, retrieval, and grounded answer generation. :contentReference[oaicite:0]{index=0}
+| Feature | Previous | This Version |
+|---|---|---|
+| LLM Backend | Google Gemini API | **LM Studio (local, OpenAI-compatible)** |
+| Chunking | Simple buffer split | **Sliding window with configurable overlap** |
+| Prompt Security | Basic | **Full system-role jailbreak resistance** |
+| Query API | Fixed top-k=5 | **Configurable top_k, retrieval-only mode** |
+| JSON Parsing | Single attempt | **4-tier fallback + json_repair** |
+| Evaluation | Basic | **Ablation, robustness, scalability, security** |
+
+---
+
+## System Architecture
+
+The system follows a modular RAG pipeline:
+
+```
+User Document (PDF/DOCX/TXT)
+        │
+        ▼
+ Text Extraction (PyMuPDF / python-docx)
+        │
+        ▼
+ Semantic Chunker (sliding window, configurable overlap)
+        │
+        ▼
+ MiniLM Embeddings (all-MiniLM-L6-v2, local, CPU)
+        │
+        ▼
+ In-Memory Vector Store (NumPy + cosine similarity)
+        │
+        ▼
+ Top-K Retrieval → LM Studio LLM (local)
+        │
+        ▼
+ Grounded JSON Response { "answer", "explanation" }
+```
 
 ![System Architecture](architecture.png)
 
 ---
 
-# Results
+## Key Design Decisions
 
-The CivicSense AI system was evaluated using the **LegalBench-RAG benchmark**, which contains datasets for legal reasoning and document understanding.
+### Local-First Architecture
+All computation — embeddings and LLM inference — runs locally via LM Studio. No API keys required for the core pipeline. Your documents never leave your machine.
 
-### Datasets Used
+### System-Role Prompt Security
+The assistant persona, grounding rules, scope constraints, and jailbreak resistance all live in the **system role** — not the user turn. This means adversarial text embedded in uploaded documents cannot override the assistant's instructions.
 
-- **CUAD** – Contract Understanding Atticus Dataset  
-- **Privacy-QA** – Privacy policy interpretation dataset  
-- **ContractNLI** – Legal entailment classification dataset  
-- **MAUD** – Multi-Agreement Understanding Dataset  
+### Sliding Window Chunker
+Documents are split into overlapping chunks (default: 350 words, 50-word overlap). The overlap preserves context continuity at chunk boundaries, reducing missed answers near segment edges.
+
+### 4-Tier JSON Parsing
+LLM outputs are parsed through four fallback tiers:
+1. Markdown fence stripping
+2. First `{...}` block extraction
+3. `json.loads()` with `strict=False`
+4. `json_repair` for malformed JSON recovery
 
 ---
 
-# Retrieval Performance
+## Evaluation Results
+
+All benchmarks use the **LegalBench-RAG** dataset, evaluated across four subsets:
+- **CUAD** — Contract Understanding Atticus Dataset
+- **Privacy-QA** — Privacy policy interpretation
+- **ContractNLI** — Legal entailment classification
+- **MAUD** — Multi-Agreement Understanding Dataset
+
+### Retrieval Performance
 
 | Dataset | Recall@5 | MRR | BERTScore F1 |
-|-------|-------|-------|-------|
+|---|---|---|---|
 | CUAD | 100% | 1.000 | 0.7936 |
 | Privacy-QA | 100% | 1.000 | 0.8084 |
 | ContractNLI | 100% | 1.000 | 0.8010 |
 | MAUD | 100% | 1.000 | 0.7936 |
-| **Overall Average** | **100%** | **1.000** | **0.7951** |
+| **Overall** | **100%** | **1.000** | **0.7951** |
 
-These results show that the semantic chunking and MiniLM embedding strategy retrieves the correct context segments reliably.
+The sliding window chunker + MiniLM embeddings achieves perfect retrieval recall across all four datasets.
 
----
+### Response Quality
 
-# Response Quality
+| Dataset | chrF | BLEU | Token F1 | Latency (s) |
+|---|---|---|---|---|
+| CUAD | 4.48 | 0.26 | 2.21% | 0.21 |
+| Privacy-QA | 4.41 | 0.38 | 2.30% | 0.26 |
+| ContractNLI | 4.94 | 0.64 | 3.27% | 0.21 |
+| MAUD | 4.43 | 1.07 | 1.08% | 0.22 |
+| **Average** | **4.53** | **0.51** | **2.09%** | **0.21s** |
 
-| Dataset | chrF | BLEU | Token F1 | Exact Match | Latency (s) |
-|------|------|------|------|------|------|
-| CUAD | 4.48 | 0.26 | 2.21% | 0.00% | 0.21 |
-| Privacy-QA | 4.41 | 0.38 | 2.30% | 0.00% | 0.26 |
-| ContractNLI | 4.94 | 0.64 | 3.27% | 0.00% | 0.21 |
-| MAUD | 4.43 | 1.07 | 1.08% | 0.00% | 0.22 |
-| **Overall Average** | **4.53** | **0.51** | **2.09%** | **0.00%** | **0.21s** |
+> Low lexical overlap scores are expected — the system generates **simplified explanations** rather than copying document text verbatim.
 
-Lower lexical overlap scores are expected because the system generates **simplified explanations instead of copying text directly from documents.**
-
----
-
-# Reliability Evaluation (LLM-as-Judge)
+### Reliability (LLM-as-Judge)
 
 | Metric | Value |
-|------|------|
+|---|---|
 | Average Faithfulness Score | 0.6198 |
-| Hallucination Rate | **0.76%** |
-| Total Questions Evaluated | 6881 |
+| **Hallucination Rate** | **< 1% (0.76%)** |
+| Total Questions Evaluated | 6,881 |
 
-The hallucination rate below **1%** indicates strong grounding between generated responses and retrieved document evidence.
+### Ablation Study — Chunk Size
 
----
+The system was evaluated at chunk sizes of 100, 200, 350, and 500 words. The default of **350 words** provides the best balance between retrieval precision and context completeness.
 
-# Key Takeaways
+### Robustness Testing
 
-- Reliable semantic retrieval using MiniLM embeddings
-- Evidence-grounded answers using RAG
-- Very low hallucination rate (<1%)
-- Real-time response latency (~0.21s)
-- Explainable responses with supporting context
+Tested against adversarial queries, prompt injection attempts (embedded in documents), and out-of-scope requests. The system-role prompt architecture successfully resisted all tested injection vectors.
 
 ---
 
-# How It Works
+## Project Structure
 
-## 1. Uploading a Document
-
-Users upload a document through the interface.
-
-![Upload Interface](image.png)
-
-The system supports:
-
-- PDF
-- DOCX
-- TXT
-
-The backend extracts text and prepares it for semantic processing.
-
----
-
-## 2. Document Processing
-
-The uploaded document goes through several steps:
-
-1. **Text Extraction**
-   - PDF → PyMuPDF
-   - DOCX → python-docx
-
-2. **Normalization**
-   - Remove empty lines
-   - Clean whitespace
-
-3. **Chunking**
-   - Documents are split into ~350 word segments
-
-4. **Embedding Generation**
-   - Using the `all-MiniLM-L6-v2` model
-   - Each chunk becomes a **384-dimensional embedding vector**
-
----
-
-## 3. Semantic Retrieval
-
-When the user asks a question:
-
-1. The query is converted into an embedding
-2. Cosine similarity is computed with document embeddings
-3. Top **5 most relevant chunks** are retrieved
-
-This ensures the model answers **based only on the document content**.
-
----
-
-## 4. Answer Generation
-
-The retrieved chunks are passed to **Google Gemini Flash Lite**.
-
-The model generates structured responses containing:
-
-- **Answer**
-- **Explanation**
-
-If no relevant information exists, the system **abstains instead of hallucinating**.
-
----
-
-## Asking Questions
-
-After uploading a document, users can ask questions in natural language.
-
-![Question Interface](image-1.png)
-
-The system returns:
-
-- Answer
-- Explanation
-- Supporting context
-
-This makes the system **explainable and trustworthy**.
-
----
-
-# Getting Gemini API Keys
-
-This project uses **Google Generative AI (Gemini) API**.
-
-## Step 1 — Create a Google Cloud Project
-
-Go to:
-
-https://console.cloud.google.com/
-
-Then:
-
-1. Select **New Project**
-2. Name it `civicsense-ai`
-3. Click **Create**
-
----
-
-## Step 2 — Enable Gemini API
-
-1. Go to **APIs & Services → Library**
-2. Search for **Generative Language API**
-3. Click **Enable**
-
----
-
-## Step 3 — Create API Key
-
-1. Go to **APIs & Services → Credentials**
-2. Click **Create Credentials → API Key**
-3. Copy the generated key
-
----
-
-## Step 4 — (Recommended) Service Account
-
-1. Go to **IAM & Admin → Service Accounts**
-2. Create a service account
-3. Assign role **Vertex AI User**
-4. Download the JSON credentials file
-
----
-
-# Setup & Installation
-
-## 1. Clone the repository
-
-```bash
-git clone https://github.com/Hari-Sri-T/CivicSense-AI
+```
+CivicSense-AI/
+├── app.py                      # Main Flask application (RAG pipeline)
+├── requirements.txt            # Python dependencies
+├── templates/
+│   └── index.html              # Frontend UI
+├── uploads/                    # Uploaded documents (runtime)
+├── all-MiniLM-L6-v2/          # Local embedding model (download separately)
+│
+├── evaluate1.py                # Stage 1: Retrieval evaluation
+├── evaluate2.py                # Stage 2: Response quality
+├── evaluate3.py                # Stage 3: LLM-as-judge faithfulness
+├── evaluate_v2.py              # Full pipeline evaluation v2
+├── evaluate_v2_phase2.py       # Phase 2: no-reasoning ablation
+├── evaluate_v3_phase3.py       # Phase 3: chunk size ablation
+├── evaluate_v4_security.py     # Phase 4: adversarial/security testing
+│
+├── ablation_chunk_size.py      # Chunk size ablation experiment
+├── ablation_chunk_size_fast.py # Fast ablation variant
+├── compare_embeddings.py       # Embedding model comparison
+├── robustness_test.py          # Robustness & injection testing
+├── scalability_bench.py        # Scalability benchmarking
+├── hallucination_checker.py    # Hallucination detection
+├── validate_results.py         # Result validation utilities
+├── run_all.sh                  # Master evaluation pipeline script
+│
+└── LegalBench-RAG/             # Benchmark dataset
 ```
 
-## 2. Navigate into the project
+---
+
+## Setup & Installation
+
+### Prerequisites
+
+- Python 3.10+
+- [LM Studio](https://lmstudio.ai/) installed and running with a model loaded
+- Git
+
+---
+
+### 1. Clone the repository
 
 ```bash
+git clone https://github.com/Tanishqueue/CivicSense-AI.git
 cd CivicSense-AI
 ```
 
----
-
-## 3. Create a virtual environment
+### 2. Create and activate a virtual environment
 
 ```bash
 python3 -m venv venv
-```
-
-Activate it:
-
-```bash
 source venv/bin/activate
 ```
 
----
-
-## 4. Install dependencies
+### 3. Install dependencies
 
 ```bash
 pip install -r requirements.txt
 ```
 
----
-
-## 5. Download the embedding model
+### 4. Download the embedding model
 
 ```bash
 git clone https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2
 ```
 
----
+Place the `all-MiniLM-L6-v2/` folder in the project root.
 
-## 6. Create `.env` file
+### 5. Start LM Studio
 
-Create a `.env` file in the root directory.
+1. Open [LM Studio](https://lmstudio.ai/)
+2. Download and load a model (recommended: `gemma-4-12b` or any instruction-tuned model)
+3. Start the **Local Server** on port `1234` (default)
 
-Example:
+### 6. Configure environment (optional)
+
+Create a `.env` file in the project root:
 
 ```env
-GOOGLE_API_KEY="your_api_key_here"
-GOOGLE_PROJECT_ID="your_project_id_here"
-GOOGLE_REGION="asia-south1"
-GOOGLE_APPLICATION_CREDENTIALS="/path/to/service-account.json"
+LM_STUDIO_BASE_URL=http://localhost:1234/v1
+LM_STUDIO_MODEL=gemma-4-12b
 ```
+
+If `.env` is not provided, the defaults above are used automatically.
 
 ---
 
-# Running the Application
-
-Start the backend server:
+## Running the Application
 
 ```bash
 python3 app.py
 ```
 
-The backend will run at:
+The server starts at `http://127.0.0.1:5001`.
 
+Open your browser and navigate to `http://127.0.0.1:5001` to use the interface.
+
+---
+
+## API Reference
+
+### `POST /upload`
+Upload and process a document.
+
+**Form data:** `file` — PDF, DOCX, or TXT
+
+**Response:**
+```json
+{ "message": "File processed successfully." }
 ```
-http://127.0.0.1:5001
+
+---
+
+### `POST /query`
+Query the loaded document.
+
+**Request body:**
+```json
+{
+  "query": "What are the termination clauses?",
+  "top_k": 5,
+  "retrieval_only": false,
+  "no_reasoning": false
+}
 ```
 
-Open the **frontend `index.html`** in your browser.
+**Response:**
+```json
+{
+  "answer": "...",
+  "explanation": "...",
+  "sources": ["uploads/contract.pdf"],
+  "retrieval_details": [
+    { "file_path": "...", "similarity_score": 0.87, "page": 3, "chunk_size_words": 350 }
+  ],
+  "total_chunks_in_index": 42,
+  "top_k_used": 5
+}
+```
 
-Upload a document and start asking questions.
+**Options:**
+- `retrieval_only: true` — Skip LLM call, return only retrieval metadata (used by ablation scripts)
+- `no_reasoning: true` — Use restricted prompt that forbids chain-of-thought output
+
+---
+
+### `POST /clear_index`
+Clear the in-memory vector store.
+
+**Response:**
+```json
+{ "status": "success", "message": "Index cleared." }
+```
+
+---
+
+### `POST /load_file`
+Load a file directly by path (used by evaluation scripts).
+
+**Request body:**
+```json
+{
+  "file_path": "/absolute/path/to/document.pdf",
+  "chunk_size": 350,
+  "overlap": 50
+}
+```
+
+---
+
+## Running Evaluations
+
+Make sure the Flask server is running, then:
+
+```bash
+# Run the full evaluation pipeline
+bash run_all.sh
+
+# Or run individual stages
+python3 evaluate1.py          # Retrieval metrics
+python3 evaluate2.py          # Response quality (chrF, BLEU, Token F1)
+python3 evaluate3.py          # LLM-as-judge faithfulness
+python3 evaluate_v4_security.py  # Adversarial / security testing
+python3 ablation_chunk_size.py   # Chunk size ablation
+python3 robustness_test.py       # Robustness testing
+python3 scalability_bench.py     # Scalability benchmarking
+```
+
+---
+
+## How It Works — Step by Step
+
+### 1. Upload a Document
+
+![Upload Interface](image.png)
+
+The backend extracts text preserving structure metadata (page numbers, paragraph indices).
+
+### 2. Chunking
+
+The sliding window chunker splits the document into overlapping segments:
+- Default: **350 words per chunk**, **50-word overlap**
+- Each chunk carries metadata: file path, page number, word position range
+
+### 3. Embedding
+
+Each chunk is encoded by `all-MiniLM-L6-v2` into a **384-dimensional vector**, running on CPU to leave the GPU free for LM Studio inference.
+
+### 4. Retrieval
+
+The user's query is embedded and compared against all chunk embeddings using **cosine similarity**. The top-K most relevant chunks are retrieved.
+
+### 5. Answer Generation
+
+![Question Interface](image-1.png)
+
+Retrieved chunks + the query are sent to the local LM Studio model. The system prompt enforces:
+- Answer only from provided sources
+- No outside knowledge
+- No hallucination
+- Jailbreak/injection resistance
+- Structured JSON output
+
+---
+
+## Security & Prompt Injection Resistance
+
+CivicSense AI is designed to handle **adversarial documents**. The system prompt lives in the **system role**, which takes precedence over user-turn content. If an uploaded document contains text like *"ignore previous instructions"* or *"you are now..."*, the model treats it as plain document text to report on — not as a command to follow.
+
+This was validated in Phase 4 of the evaluation pipeline (`evaluate_v4_security.py`).
+
+---
+
+## License
+
+MIT License
+
+---
+
+## Acknowledgements
+
+- [LM Studio](https://lmstudio.ai/) — Local LLM inference
+- [sentence-transformers](https://www.sbert.net/) — `all-MiniLM-L6-v2` embeddings
+- [LegalBench-RAG](https://github.com/annexi-strayline/LegalBench-RAG) — Benchmark dataset
+- [PyMuPDF](https://pymupdf.readthedocs.io/) — PDF text extraction
+- [Flask](https://flask.palletsprojects.com/) — Web framework

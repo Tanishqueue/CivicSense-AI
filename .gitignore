@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+venv/
+env/
+.env
+
+# Large files & datasets
+*.zip
+*.json
+evaluation_results_full.csv
+evaluation_results_full.json
+evaluation_results_judged.json
+evaluation_results_stage1.json
+
+# Model weights (download separately)
+all-MiniLM-L6-v2/
+
+# Secrets
+service-account.json
+*.json
+
+# Uploads (runtime)
+uploads/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Previous/scratch
+previous_codes/
+nlpproject/
+model_results/
